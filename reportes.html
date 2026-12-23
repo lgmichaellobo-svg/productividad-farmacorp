@@ -76,6 +76,37 @@
             </div>
             <!-- ===== FIN Eliminar ===== -->
 
+            <!-- ===== Modificar productividad y meta (solo supervisor/jefe/admin) ===== -->
+            <div id="seccionModificar" class="hidden mb-6">
+                <button id="toggleModificarBtn" class="w-full bg-white p-4 rounded-xl shadow-sm border border-amber-200 flex justify-between items-center text-amber-700 font-bold hover:bg-amber-50 transition mb-3">
+                    <span class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                        </div>
+                        Modificar productividad y meta por fecha
+                    </span>
+                    <i id="iconoModificar" class="fa-solid fa-chevron-down text-amber-400 chevron-rotate"></i>
+                </button>
+
+                <div id="panelModificar" class="hidden card-premium p-5 rounded-2xl border border-amber-200">
+                    <p class="text-sm text-slate-600 mb-4">
+                        Selecciona una fecha para consultar y editar la <strong>meta</strong> y <strong>SKU logrados</strong> de cada trabajador.
+                    </p>
+                    <div class="flex flex-col md:flex-row gap-3 items-end">
+                        <div class="flex-1">
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Fecha a modificar</label>
+                            <input type="date" id="fechaModificar" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 outline-none transition text-slate-700">
+                        </div>
+                        <button id="btnConsultarModificar" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2.5 px-5 rounded-lg transition text-sm flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-magnifying-glass"></i> Consultar
+                        </button>
+                    </div>
+                    <div id="msgModificar" class="hidden mt-4 p-3 rounded-xl text-sm font-bold"></div>
+                    <div id="resultadoModificar" class="mt-5"></div>
+                </div>
+            </div>
+            <!-- ===== FIN Modificar ===== -->
+
             <!-- ACORDEÓN DE FILTROS -->
             <div class="mb-6 relative z-20">
                 <button id="toggleFiltrosBtn" class="w-full bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center text-slate-700 font-bold hover:bg-slate-50 transition mb-3">
@@ -245,14 +276,12 @@
                 if (!authError && authData && authData.user) {
                     const authUser = authData.user;
 
-                    // 1. Buscar por ID en la tabla usuarios
                     let { data: userDb } = await _supabase
                         .from('usuarios')
                         .select('id, nombre, rol')
                         .eq('id', authUser.id)
                         .maybeSingle();
 
-                    // 2. Respaldo por email (si la columna existe)
                     if (!userDb && authUser.email) {
                         try {
                             const resEmail = await _supabase
@@ -261,10 +290,9 @@
                                 .eq('email', authUser.email)
                                 .maybeSingle();
                             if (resEmail && resEmail.data) userDb = resEmail.data;
-                        } catch (e) { /* columna email no existe, ignorar */ }
+                        } catch (e) { /* columna email no existe */ }
                     }
 
-                    // 3. Respaldo por nombre_completo de metadata
                     const nombreMeta = authUser.user_metadata?.nombre_completo;
                     if (!userDb && nombreMeta) {
                         try {
@@ -301,16 +329,20 @@
             const usuario = await resolverUsuarioActual();
             const rol = (usuario?.rol || '').toLowerCase().trim();
             const autorizados = ['supervisor', 'jefe', 'admin', 'administrador'];
-            const seccion = document.getElementById('seccionEliminar');
+            const seccionEliminar = document.getElementById('seccionEliminar');
+            const seccionModificar = document.getElementById('seccionModificar');
 
             if (autorizados.includes(rol)) {
-                seccion.classList.remove('hidden');
+                seccionEliminar.classList.remove('hidden');
+                seccionModificar.classList.remove('hidden');
             } else {
-                seccion.classList.add('hidden');
+                seccionEliminar.classList.add('hidden');
+                seccionModificar.classList.add('hidden');
             }
-            console.log('Usuario detectado:', usuario, '| Rol:', rol, '| Autorizado eliminar:', autorizados.includes(rol));
+            console.log('Usuario detectado:', usuario, '| Rol:', rol, '| Autorizado eliminar/modificar:', autorizados.includes(rol));
         }
 
+        // ===== Eliminar por fecha =====
         const toggleEliminarBtn = document.getElementById('toggleEliminarBtn');
         const panelEliminar = document.getElementById('panelEliminar');
         const iconoEliminar = document.getElementById('iconoEliminar');
@@ -467,6 +499,239 @@
             cargarReportes();
         }
         // ===== FIN Eliminar =====
+
+        // ===== Modificar productividad y meta =====
+        const toggleModificarBtn = document.getElementById('toggleModificarBtn');
+        const panelModificar = document.getElementById('panelModificar');
+        const iconoModificar = document.getElementById('iconoModificar');
+
+        toggleModificarBtn.addEventListener('click', () => {
+            panelModificar.classList.toggle('hidden');
+            iconoModificar.classList.toggle('rotate-180');
+        });
+
+        document.getElementById('btnConsultarModificar').addEventListener('click', consultarModificar);
+
+        async function consultarModificar() {
+            const fecha = document.getElementById('fechaModificar').value;
+            const cont = document.getElementById('resultadoModificar');
+            const msg = document.getElementById('msgModificar');
+
+            msg.classList.add('hidden');
+            if (!fecha) {
+                cont.innerHTML = '<p class="text-amber-600 font-bold text-sm">Selecciona una fecha.</p>';
+                return;
+            }
+
+            cont.innerHTML = '<p class="text-slate-500 text-sm"><i class="fa-solid fa-spinner fa-spin"></i> Consultando...</p>';
+
+            const { data: asigs, error: errA } = await _supabase
+                .from('asignaciones')
+                .select('id, encargado_id, bodegas (nombre), tipos_negocio (nombre)')
+                .eq('fecha', fecha);
+
+            if (errA) {
+                cont.innerHTML = `<p class="text-rose-600 font-bold text-sm">Error: ${errA.message}</p>`;
+                return;
+            }
+
+            if (!asigs || asigs.length === 0) {
+                cont.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 text-sm font-semibold">No hay asignaciones registradas para la fecha <strong>${fecha}</strong>.</div>`;
+                return;
+            }
+
+            const asigIds = asigs.map(a => a.id);
+
+            // Nombres de encargados
+            const encIds = [...new Set(asigs.map(a => a.encargado_id).filter(Boolean))];
+            let nombresEnc = {};
+            if (encIds.length) {
+                const { data: users } = await _supabase.from('usuarios').select('id, nombre').in('id', encIds);
+                (users || []).forEach(u => nombresEnc[u.id] = u.nombre);
+            }
+
+            // Personal de la asignación
+            const { data: personal } = await _supabase
+                .from('asignacion_personal')
+                .select('id, asignacion_id, operador_id, rol_en_equipo, meta_del_dia, usuarios (nombre)')
+                .in('asignacion_id', asigIds);
+
+            // Productividad actual
+            const { data: prods } = await _supabase
+                .from('productividad')
+                .select('id, asignacion_id, operador_id, sku_revisados')
+                .in('asignacion_id', asigIds);
+
+            const mapProd = {};
+            (prods || []).forEach(p => {
+                const key = `${p.asignacion_id}__${p.operador_id}`;
+                if (!mapProd[key]) mapProd[key] = { id: p.id, sku: Number(p.sku_revisados) || 0 };
+                else mapProd[key].sku += Number(p.sku_revisados) || 0;
+            });
+
+            let html = '';
+
+            asigs.forEach(asig => {
+                const encId = asig.encargado_id;
+                const encNombre = nombresEnc[encId] || 'Sin encargado';
+                const persEnc = (personal || []).find(p => p.asignacion_id === asig.id && p.operador_id === encId);
+                const metaEnc = persEnc?.meta_del_dia ?? 0;
+                const prodEnc = mapProd[`${asig.id}__${encId}`]?.sku ?? 0;
+
+                html += `<div class="bg-white border border-slate-200 rounded-xl p-4 mb-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-100">
+                        <div>
+                            <span class="font-bold text-slate-800">${encNombre}</span>
+                            <span class="ml-2 text-[10px] font-extrabold text-blue-600 bg-blue-100 px-2 py-0.5 rounded uppercase">Encargado</span>
+                            <span class="text-xs text-slate-500 ml-2">${asig.bodegas?.nombre || ''} / ${asig.tipos_negocio?.nombre || ''}</span>
+                        </div>
+                    </div>
+                    <table class="w-full text-sm">
+                        <thead class="text-slate-500 text-[11px] uppercase tracking-wider border-b border-slate-100">
+                            <tr>
+                                <th class="text-left py-2 font-bold">Trabajador</th>
+                                <th class="text-center py-2 font-bold w-32">Meta</th>
+                                <th class="text-center py-2 font-bold w-32">SKU Logrados</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="border-b border-slate-50">
+                                <td class="py-2 font-semibold text-slate-700">${encNombre} <span class="text-[10px] text-blue-600 font-bold">(Encargado)</span></td>
+                                <td class="py-2 text-center">
+                                    <input type="number" min="0" value="${metaEnc}" data-asig="${asig.id}" data-operador="${encId}" data-rol="encargado" class="input-meta-mod w-24 mx-auto block px-2 py-1 border border-slate-300 rounded-lg text-center font-bold text-slate-800">
+                                </td>
+                                <td class="py-2 text-center">
+                                    <input type="number" min="0" value="${prodEnc}" data-asig="${asig.id}" data-operador="${encId}" data-rol="encargado" class="input-sku-mod w-24 mx-auto block px-2 py-1 border border-slate-300 rounded-lg text-center font-black text-blue-700">
+                                </td>
+                            </tr>`;
+
+                const asistentes = (personal || []).filter(p => p.asignacion_id === asig.id && p.rol_en_equipo === 'asistente');
+                asistentes.forEach(ast => {
+                    const prodAst = mapProd[`${asig.id}__${ast.operador_id}`]?.sku ?? 0;
+                    html += `<tr class="border-b border-slate-50">
+                        <td class="py-2 font-semibold text-slate-700">${ast.usuarios?.nombre || 'Sin nombre'} <span class="text-[10px] text-slate-500 font-bold">(Asistente)</span></td>
+                        <td class="py-2 text-center">
+                            <input type="number" min="0" value="${ast.meta_del_dia ?? 0}" data-asig="${asig.id}" data-operador="${ast.operador_id}" data-rol="asistente" class="input-meta-mod w-24 mx-auto block px-2 py-1 border border-slate-300 rounded-lg text-center font-bold text-slate-800">
+                        </td>
+                        <td class="py-2 text-center">
+                            <input type="number" min="0" value="${prodAst}" data-asig="${asig.id}" data-operador="${ast.operador_id}" data-rol="asistente" class="input-sku-mod w-24 mx-auto block px-2 py-1 border border-slate-300 rounded-lg text-center font-black text-blue-700">
+                        </td>
+                    </tr>`;
+                });
+
+                html += `</tbody></table></div>`;
+            });
+
+            html += `<button id="btnGuardarModificar" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 px-5 rounded-xl transition text-sm flex items-center justify-center gap-2 mt-2">
+                <i class="fa-solid fa-save"></i> Guardar cambios
+            </button>`;
+
+            cont.innerHTML = html;
+            document.getElementById('btnGuardarModificar').addEventListener('click', guardarModificar);
+        }
+
+        async function guardarModificar() {
+            const btn = document.getElementById('btnGuardarModificar');
+            const msg = document.getElementById('msgModificar');
+            if (!btn) return;
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
+            msg.classList.add('hidden');
+
+            const cont = document.getElementById('resultadoModificar');
+            const metaInputs = cont.querySelectorAll('.input-meta-mod');
+            const skuInputs = cont.querySelectorAll('.input-sku-mod');
+
+            const map = {};
+            metaInputs.forEach(inp => {
+                const key = `${inp.dataset.asig}__${inp.dataset.operador}`;
+                if (!map[key]) map[key] = {
+                    asigId: inp.dataset.asig,
+                    operId: inp.dataset.operador,
+                    rol: inp.dataset.rol,
+                    meta: 0,
+                    sku: 0
+                };
+                map[key].meta = parseInt(inp.value, 10) || 0;
+            });
+            skuInputs.forEach(inp => {
+                const key = `${inp.dataset.asig}__${inp.dataset.operador}`;
+                if (map[key]) map[key].sku = parseInt(inp.value, 10) || 0;
+            });
+
+            const rows = Object.values(map);
+            const porAsig = {};
+            rows.forEach(r => {
+                if (!porAsig[r.asigId]) porAsig[r.asigId] = [];
+                porAsig[r.asigId].push(r);
+            });
+
+            try {
+                for (const [asigId, list] of Object.entries(porAsig)) {
+                    const operIds = list.map(r => r.operId);
+
+                    // Actualizar metas en asignacion_personal
+                    for (const r of list) {
+                        const { data: upd, error: errUpd } = await _supabase
+                            .from('asignacion_personal')
+                            .update({ meta_del_dia: r.meta, meta_es_especial: true })
+                            .eq('asignacion_id', asigId)
+                            .eq('operador_id', r.operId)
+                            .select('id');
+
+                        if (errUpd) throw errUpd;
+
+                        // Si es encargado y no existía registro, crearlo
+                        if ((!upd || upd.length === 0) && r.rol === 'encargado') {
+                            const { error: errInsPers } = await _supabase
+                                .from('asignacion_personal')
+                                .insert({
+                                    asignacion_id: asigId,
+                                    operador_id: r.operId,
+                                    rol_en_equipo: 'encargado',
+                                    meta_del_dia: r.meta,
+                                    meta_es_especial: true
+                                });
+                            if (errInsPers) throw errInsPers;
+                        }
+                    }
+
+                    // Reemplazar productividad de esos operadores en la asignación
+                    const { error: errDel } = await _supabase
+                        .from('productividad')
+                        .delete()
+                        .eq('asignacion_id', asigId)
+                        .in('operador_id', operIds);
+                    if (errDel) throw errDel;
+
+                    const inserts = list.map(r => ({
+                        asignacion_id: asigId,
+                        operador_id: r.operId,
+                        sku_revisados: r.sku,
+                        origen: 'manual'
+                    }));
+                    const { error: errIns } = await _supabase.from('productividad').insert(inserts);
+                    if (errIns) throw errIns;
+                }
+
+                msg.innerText = 'Cambios guardados correctamente.';
+                msg.className = 'mb-4 p-3 rounded-xl text-sm font-bold block bg-emerald-100 text-emerald-700 border border-emerald-200';
+                msg.classList.remove('hidden');
+
+                // Recargar reporte principal
+                cargarReportes();
+            } catch (err) {
+                console.error(err);
+                msg.innerText = 'Error al guardar: ' + err.message;
+                msg.className = 'mb-4 p-3 rounded-xl text-sm font-bold block bg-rose-100 text-rose-700 border border-rose-200';
+                msg.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-save"></i> Guardar cambios';
+            }
+        }
+        // ===== FIN Modificar =====
 
         // --- LÓGICA DE ABRIR/CERRAR FILTROS (ACORDEÓN) ---
         const toggleFiltrosBtn = document.getElementById('toggleFiltrosBtn');
