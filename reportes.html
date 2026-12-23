@@ -16,7 +16,6 @@
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03); 
             border: 1px solid #f1f5f9; 
         }
-        /* Transición suave para la flechita */
         .chevron-rotate { transition: transform 0.3s ease; }
         .rotate-180 { transform: rotate(180deg); }
     </style>
@@ -45,10 +44,40 @@
         </header>
 
         <div class="p-4 md:p-8 flex-1 max-w-7xl mx-auto w-full">
-            
+
+            <!-- ===== Eliminar por fecha (solo supervisor/jefe/admin) ===== -->
+            <div id="seccionEliminar" class="hidden mb-6">
+                <button id="toggleEliminarBtn" class="w-full bg-white p-4 rounded-xl shadow-sm border border-rose-200 flex justify-between items-center text-rose-700 font-bold hover:bg-rose-50 transition mb-3">
+                    <span class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </div>
+                        Eliminar registros de productividad por fecha
+                    </span>
+                    <i id="iconoEliminar" class="fa-solid fa-chevron-down text-rose-400 chevron-rotate"></i>
+                </button>
+
+                <div id="panelEliminar" class="hidden card-premium p-5 rounded-2xl border border-rose-200">
+                    <p class="text-sm text-slate-600 mb-4">
+                        Selecciona una fecha para consultar y eliminar los registros de <strong>productividad</strong>.
+                        No se eliminan las asignaciones ni las metas configuradas.
+                    </p>
+                    <div class="flex flex-col md:flex-row gap-3 items-end">
+                        <div class="flex-1">
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Fecha a eliminar</label>
+                            <input type="date" id="fechaEliminar" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-rose-500 outline-none transition text-slate-700">
+                        </div>
+                        <button id="btnConsultarEliminar" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2.5 px-5 rounded-lg transition text-sm flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-magnifying-glass"></i> Consultar
+                        </button>
+                    </div>
+                    <div id="resultadoEliminar" class="mt-5"></div>
+                </div>
+            </div>
+            <!-- ===== FIN Eliminar ===== -->
+
             <!-- ACORDEÓN DE FILTROS -->
             <div class="mb-6 relative z-20">
-                <!-- Barra para abrir/cerrar -->
                 <button id="toggleFiltrosBtn" class="w-full bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center text-slate-700 font-bold hover:bg-slate-50 transition mb-3">
                     <span class="flex items-center gap-3">
                         <div class="w-8 h-8 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center">
@@ -59,10 +88,8 @@
                     <i id="iconoFlecha" class="fa-solid fa-chevron-up text-slate-400 chevron-rotate rotate-180"></i>
                 </button>
 
-                <!-- Contenedor de Filtros (Oculto por defecto) -->
                 <div id="panelFiltros" class="hidden card-premium p-5 rounded-2xl">
                     <div class="grid grid-cols-2 lg:grid-cols-12 gap-3 md:gap-4 items-end">
-                        
                         <div class="col-span-1 lg:col-span-2">
                             <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Desde</label>
                             <input type="date" id="fechaDesde" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 outline-none transition text-slate-700">
@@ -72,7 +99,7 @@
                             <input type="date" id="fechaHasta" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 outline-none transition text-slate-700">
                         </div>
 
-                        <div class="col-span-2 lg:col-span-3 relative" id="multiSelectContainer">
+                        <div class="col-span-2 lg:col-span-2 relative" id="multiSelectContainer">
                             <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Trabajadores</label>
                             <button type="button" id="btnDropdown" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 outline-none transition font-medium text-slate-700 flex justify-between items-center">
                                 <span id="textoDropdown" class="truncate">Todos</span>
@@ -96,20 +123,44 @@
                             </select>
                         </div>
 
-                        <div class="col-span-2 lg:col-span-3 flex gap-2 w-full mt-2 lg:mt-0">
-                            <button id="btnFiltrar" class="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2.5 px-4 rounded-lg transition shadow-sm text-sm flex items-center justify-center gap-2">
+                        <div class="col-span-2 lg:col-span-4 flex gap-2 w-full mt-2 lg:mt-0">
+                            <button id="btnFiltrar" class="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2.5 px-3 rounded-lg transition shadow-sm text-xs md:text-sm flex items-center justify-center gap-1.5">
                                 <i class="fa-solid fa-filter"></i> Filtrar
                             </button>
-                            <button id="btnExcel" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-lg transition shadow-sm text-sm flex items-center justify-center gap-2">
+                            <button id="btnLimpiar" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold py-2.5 px-3 rounded-lg transition shadow-sm text-xs md:text-sm flex items-center justify-center gap-1.5">
+                                <i class="fa-solid fa-eraser"></i> Limpiar
+                            </button>
+                            <button id="btnExcel" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-3 rounded-lg transition shadow-sm text-xs md:text-sm flex items-center justify-center gap-1.5">
                                 <i class="fa-solid fa-file-excel"></i> Excel
                             </button>
                         </div>
-
                     </div>
                 </div>
             </div>
 
             <div id="mensajeEstado" class="hidden text-center py-4 text-slate-500 font-bold text-lg"></div>
+
+            <!-- NUEVO: Resumen de Totales -->
+            <div id="resumenTotales" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                <div class="card-premium p-5 rounded-2xl border-l-4 border-l-purple-500 flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Registros</p>
+                        <p id="totalRegistrosVal" class="text-3xl font-black text-slate-800 mt-1">0</p>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-purple-100 text-purple-600 flex items-center justify-center text-xl">
+                        <i class="fa-solid fa-list-check"></i>
+                    </div>
+                </div>
+                <div class="card-premium p-5 rounded-2xl border-l-4 border-l-blue-500 flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total SKU Logrados</p>
+                        <p id="totalSkuVal" class="text-3xl font-black text-blue-600 mt-1">0</p>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center text-xl">
+                        <i class="fa-solid fa-box-open"></i>
+                    </div>
+                </div>
+            </div>
 
             <!-- Gráficos -->
             <div id="contenedorGraficos" class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
@@ -163,6 +214,7 @@
         let chartBarras = null;
         let chartTorta = null;
         let datosReporteGlobal = []; 
+        let registrosEliminarActual = { fecha: null, asignacionIds: [], productividadIds: [], totalRegistros: 0 };
 
         Chart.defaults.font.family = "'Inter', sans-serif";
         Chart.defaults.color = '#64748b';
@@ -173,11 +225,238 @@
         Chart.defaults.plugins.tooltip.cornerRadius = 8;
         Chart.defaults.plugins.tooltip.displayColors = false;
 
+        function fechaLocalISO(d = new Date()) {
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
         const hoy = new Date();
         const hace7Dias = new Date();
         hace7Dias.setDate(hoy.getDate() - 7);
-        document.getElementById('fechaDesde').value = hace7Dias.toISOString().split('T')[0];
-        document.getElementById('fechaHasta').value = hoy.toISOString().split('T')[0];
+        document.getElementById('fechaDesde').value = fechaLocalISO(hace7Dias);
+        document.getElementById('fechaHasta').value = fechaLocalISO(hoy);
+
+        // ===== Detección de usuario/rol para eliminar =====
+        function obtenerUsuarioActualSync() {
+            const claves = ['usuario', 'user', 'currentUser', 'usuarioActual', 'farmacorp_usuario', 'sesion', 'session', 'auth', 'login', 'usuarioLogueado'];
+            const almacenes = [localStorage, sessionStorage];
+            for (const store of almacenes) {
+                for (const k of claves) {
+                    const raw = store.getItem(k);
+                    if (!raw) continue;
+                    try {
+                        const obj = JSON.parse(raw);
+                        if (obj && typeof obj === 'object') {
+                            const rol = (obj.rol || obj.role || obj.tipo || '').toString().toLowerCase();
+                            const nombre = obj.nombre || obj.name || '';
+                            if (rol || obj.id || nombre) {
+                                return { ...obj, rol, nombre };
+                            }
+                        }
+                    } catch (e) {
+                        if (k === 'rol' || k === 'role') return { rol: raw.toLowerCase() };
+                    }
+                }
+                const rolPlano = store.getItem('rol') || store.getItem('role') || store.getItem('userRol') || store.getItem('usuario_rol');
+                if (rolPlano) {
+                    const nombrePlano = store.getItem('nombre') || store.getItem('userName') || store.getItem('usuario_nombre') || '';
+                    return { rol: rolPlano.toString().toLowerCase(), nombre: nombrePlano };
+                }
+            }
+            if (window.usuarioActual && typeof window.usuarioActual === 'object') {
+                const u = window.usuarioActual;
+                return { ...u, rol: (u.rol || u.role || '').toString().toLowerCase(), nombre: u.nombre || u.name || '' };
+            }
+            return null;
+        }
+
+        async function resolverUsuarioActual() {
+            let u = obtenerUsuarioActualSync();
+            if (u && u.rol) return u;
+
+            const idGuardado = (u && u.id) ||
+                localStorage.getItem('usuario_id') || localStorage.getItem('userId') ||
+                sessionStorage.getItem('usuario_id') || sessionStorage.getItem('userId');
+
+            if (idGuardado) {
+                const { data } = await _supabase.from('usuarios').select('id, nombre, rol').eq('id', idGuardado).single();
+                if (data) return { ...data, rol: (data.rol || '').toString().toLowerCase(), nombre: data.nombre || '' };
+            }
+            return u || null;
+        }
+
+        async function inicializarPermisosEliminar() {
+            const usuario = await resolverUsuarioActual();
+            const rol = (usuario?.rol || '').toLowerCase().trim();
+            const autorizados = ['supervisor', 'jefe', 'admin', 'administrador'];
+            const seccion = document.getElementById('seccionEliminar');
+
+            if (autorizados.includes(rol)) {
+                seccion.classList.remove('hidden');
+            } else {
+                seccion.classList.add('hidden');
+            }
+            console.log('Usuario detectado:', usuario, '| Rol:', rol, '| Autorizado eliminar:', autorizados.includes(rol));
+        }
+
+        const toggleEliminarBtn = document.getElementById('toggleEliminarBtn');
+        const panelEliminar = document.getElementById('panelEliminar');
+        const iconoEliminar = document.getElementById('iconoEliminar');
+
+        toggleEliminarBtn.addEventListener('click', () => {
+            panelEliminar.classList.toggle('hidden');
+            iconoEliminar.classList.toggle('rotate-180');
+        });
+
+        document.getElementById('btnConsultarEliminar').addEventListener('click', consultarEliminar);
+
+        async function consultarEliminar() {
+            const fecha = document.getElementById('fechaEliminar').value;
+            const cont = document.getElementById('resultadoEliminar');
+
+            if (!fecha) {
+                cont.innerHTML = '<p class="text-rose-600 font-bold text-sm">Selecciona una fecha.</p>';
+                return;
+            }
+
+            cont.innerHTML = '<p class="text-slate-500 text-sm"><i class="fa-solid fa-spinner fa-spin"></i> Consultando...</p>';
+
+            const { data: asigs, error: errA } = await _supabase
+                .from('asignaciones')
+                .select('id, encargado_id, bodegas (nombre), tipos_negocio (nombre)')
+                .eq('fecha', fecha);
+
+            if (errA) {
+                cont.innerHTML = `<p class="text-rose-600 font-bold text-sm">Error: ${errA.message}</p>`;
+                return;
+            }
+
+            if (!asigs || asigs.length === 0) {
+                registrosEliminarActual = { fecha, asignacionIds: [], productividadIds: [], totalRegistros: 0 };
+                cont.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 text-sm font-semibold">No hay asignaciones registradas para la fecha <strong>${fecha}</strong>.</div>`;
+                return;
+            }
+
+            const asigIds = asigs.map(a => a.id);
+
+            const { data: prods, error: errP, count } = await _supabase
+                .from('productividad')
+                .select('id, asignacion_id, operador_id, sku_revisados, origen, usuarios (nombre)', { count: 'exact' })
+                .in('asignacion_id', asigIds);
+
+            if (errP) {
+                cont.innerHTML = `<p class="text-rose-600 font-bold text-sm">Error: ${errP.message}</p>`;
+                return;
+            }
+
+            const total = typeof count === 'number' ? count : (prods ? prods.length : 0);
+
+            const encIds = [...new Set(asigs.map(a => a.encargado_id).filter(Boolean))];
+            let nombresEnc = {};
+            if (encIds.length) {
+                const { data: users } = await _supabase.from('usuarios').select('id, nombre').in('id', encIds);
+                (users || []).forEach(u => nombresEnc[u.id] = u.nombre);
+            }
+
+            registrosEliminarActual = {
+                fecha,
+                asignacionIds: asigIds,
+                productividadIds: (prods || []).map(p => p.id),
+                totalRegistros: total
+            };
+
+            let html = `<div class="bg-rose-50 border border-rose-200 rounded-xl p-4 mb-4">
+                <p class="text-rose-800 font-bold text-sm mb-2"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Se encontraron <strong>${asigs.length}</strong> asignación(es) y <strong>${total}</strong> registro(s) de productividad para <strong>${fecha}</strong>.</p>
+                <ul class="text-sm text-rose-700 list-disc list-inside space-y-1">`;
+
+            asigs.forEach(a => {
+                const enc = nombresEnc[a.encargado_id] || 'Sin encargado';
+                html += `<li>${enc} — ${a.bodegas?.nombre || 'Bodega'} / ${a.tipos_negocio?.nombre || 'Negocio'}</li>`;
+            });
+
+            html += `</ul></div>`;
+
+            if (total === 0) {
+                html += `<p class="text-slate-600 text-sm font-semibold">No hay registros de productividad que eliminar en esa fecha.</p>`;
+                cont.innerHTML = html;
+                return;
+            }
+
+            const porOperador = {};
+            (prods || []).forEach(p => {
+                const nombre = p.usuarios?.nombre || 'Desconocido';
+                if (!porOperador[nombre]) porOperador[nombre] = { sku: 0, registros: 0 };
+                porOperador[nombre].sku += Number(p.sku_revisados) || 0;
+                porOperador[nombre].registros += 1;
+            });
+
+            html += `<div class="bg-white border border-slate-200 rounded-xl overflow-hidden mb-4">
+                <table class="w-full text-sm text-left">
+                    <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider">
+                        <tr>
+                            <th class="p-3 font-bold">Trabajador</th>
+                            <th class="p-3 font-bold text-center">Registros</th>
+                            <th class="p-3 font-bold text-center">SKU</th>
+                        </tr>
+                    </thead>
+                    <tbody>`;
+
+            Object.entries(porOperador).forEach(([nombre, d]) => {
+                html += `<tr class="border-t border-slate-100">
+                    <td class="p-3 font-semibold text-slate-700">${nombre}</td>
+                    <td class="p-3 text-center">${d.registros}</td>
+                    <td class="p-3 text-center font-bold text-blue-600">${d.sku}</td>
+                </tr>`;
+            });
+
+            html += `</tbody></table></div>`;
+
+            html += `<label class="flex items-start gap-2 mb-3 cursor-pointer">
+                    <input type="checkbox" id="confirmEliminarCheck" class="mt-1 w-4 h-4 text-rose-600 rounded border-slate-300 focus:ring-rose-500">
+                    <span class="text-sm text-slate-700 font-semibold">Confirmo que deseo eliminar los ${total} registros de productividad de la fecha <strong>${fecha}</strong>. Esta acción no se puede deshacer.</span>
+                </label>
+                <button id="btnEjecutarEliminar" disabled class="w-full bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-3 px-5 rounded-xl transition text-sm flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-trash-can"></i> Eliminar productividad de ${fecha}
+                </button>`;
+
+            cont.innerHTML = html;
+
+            const chk = document.getElementById('confirmEliminarCheck');
+            const btn = document.getElementById('btnEjecutarEliminar');
+            chk.addEventListener('change', () => { btn.disabled = !chk.checked; });
+            btn.addEventListener('click', ejecutarEliminar);
+        }
+
+        async function ejecutarEliminar() {
+            const { fecha, asignacionIds, totalRegistros } = registrosEliminarActual;
+            if (!fecha || !asignacionIds.length) return;
+
+            if (!confirm(`¿Eliminar definitivamente ${totalRegistros} registros de productividad de la fecha ${fecha}?`)) return;
+
+            const btn = document.getElementById('btnEjecutarEliminar');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Eliminando...';
+
+            const { error } = await _supabase
+                .from('productividad')
+                .delete()
+                .in('asignacion_id', asignacionIds);
+
+            if (error) {
+                alert('Error al eliminar: ' + error.message);
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fa-solid fa-trash-can"></i> Eliminar productividad de ${fecha}`;
+                return;
+            }
+
+            document.getElementById('resultadoEliminar').innerHTML = `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-4 text-sm font-bold"><i class="fa-solid fa-check mr-1"></i> Se eliminaron ${totalRegistros} registros de productividad de la fecha ${fecha}.</div>`;
+            registrosEliminarActual = { fecha: null, asignacionIds: [], productividadIds: [], totalRegistros: 0 };
+
+            cargarReportes();
+        }
+        // ===== FIN Eliminar =====
 
         // --- LÓGICA DE ABRIR/CERRAR FILTROS (ACORDEÓN) ---
         const toggleFiltrosBtn = document.getElementById('toggleFiltrosBtn');
@@ -221,9 +500,43 @@
 
         document.getElementById('filtroCumplimiento').addEventListener('change', actualizarVista);
 
+        // --- NUEVO: Botón Limpiar ---
+        document.getElementById('btnLimpiar').addEventListener('click', async () => {
+            const btn = document.getElementById('btnLimpiar');
+            const htmlOriginal = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ...';
+            btn.disabled = true;
+
+            try {
+                // Obtener la fecha del primer registro histórico
+                const { data: primeraAsig } = await _supabase
+                    .from('asignaciones')
+                    .select('fecha')
+                    .order('fecha', { ascending: true })
+                    .limit(1);
+
+                let fechaInicio = fechaLocalISO(hoy);
+                if (primeraAsig && primeraAsig.length > 0 && primeraAsig[0].fecha) {
+                    fechaInicio = primeraAsig[0].fecha;
+                }
+
+                document.getElementById('fechaDesde').value = fechaInicio;
+                document.getElementById('fechaHasta').value = fechaLocalISO(new Date());
+                document.getElementById('filtroCumplimiento').value = 'todos';
+                checkTodos.checked = true;
+                textoDropdown.innerText = "Todos";
+
+                await cargarReportes();
+            } catch (err) {
+                console.error(err);
+            } finally {
+                btn.innerHTML = htmlOriginal;
+                btn.disabled = false;
+            }
+        });
+
         // --- CARGA DE DATOS ---
         async function cargarReportes() {
-            // Ocultar filtros automáticamente al filtrar para dar más espacio
             panelFiltros.classList.add('hidden');
             iconoFlecha.classList.add('rotate-180');
 
@@ -234,12 +547,14 @@
             const msj = document.getElementById('mensajeEstado');
             const contGraficos = document.getElementById('contenedorGraficos');
             const contTabla = document.getElementById('contenedorTabla');
+            const contTotales = document.getElementById('resumenTotales');
 
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Cargando...';
             btn.disabled = true;
             msj.classList.add('hidden');
             contGraficos.classList.remove('hidden');
             contTabla.classList.add('hidden');
+            contTotales.classList.add('hidden');
 
             const { data: asigs } = await _supabase.from('asignaciones').select('id').gte('fecha', desde).lte('fecha', hasta);
 
@@ -266,16 +581,17 @@
             metasData.forEach(m => mapaMetas[`${m.asignacion_id}-${m.operador_id}`] = m.meta_del_dia);
 
             let resumen = {};
-            prodData.forEach(item => {
+            (prodData || []).forEach(item => {
                 if(item.usuarios && item.usuarios.nombre) {
                     let operadorId = item.operador_id;
                     let nombre = item.usuarios.nombre;
-                    let sku = Number(item.sku_revisados);
+                    let sku = Number(item.sku_revisados) || 0;
                     let metaDelDia = mapaMetas[`${item.asignacion_id}-${operadorId}`] || 0;
 
-                    if (!resumen[operadorId]) resumen[operadorId] = { nombre: nombre, sku: 0, meta: 0 };
+                    if (!resumen[operadorId]) resumen[operadorId] = { nombre: nombre, sku: 0, meta: 0, registros: 0 };
                     resumen[operadorId].sku += sku;
                     resumen[operadorId].meta += metaDelDia; 
+                    resumen[operadorId].registros += 1;
                 }
             });
 
@@ -290,7 +606,6 @@
                 return;
             }
 
-            // Generar Checkboxes
             contenedorOpciones.innerHTML = '';
             datosReporteGlobal.sort((a,b) => a.nombre.localeCompare(b.nombre)).forEach(d => {
                 contenedorOpciones.innerHTML += `
@@ -336,12 +651,14 @@
 
         function actualizarVista() {
             const datosMostrar = obtenerDatosFiltrados();
+            const contTotales = document.getElementById('resumenTotales');
             
             if (datosMostrar.length === 0) {
                 document.getElementById('mensajeEstado').innerHTML = `<i class="fa-solid fa-magnifying-glass text-3xl mb-2 block"></i> No hay trabajadores que coincidan.`;
                 document.getElementById('mensajeEstado').classList.remove('hidden');
                 document.getElementById('contenedorGraficos').classList.add('hidden');
                 document.getElementById('contenedorTabla').classList.add('hidden');
+                contTotales.classList.add('hidden');
                 if (chartBarras) chartBarras.destroy();
                 if (chartTorta) chartTorta.destroy();
                 return;
@@ -349,7 +666,14 @@
                 document.getElementById('mensajeEstado').classList.add('hidden');
                 document.getElementById('contenedorGraficos').classList.remove('hidden');
                 document.getElementById('contenedorTabla').classList.remove('hidden');
+                contTotales.classList.remove('hidden');
             }
+
+            // Actualizar totales
+            const totalRegistros = datosMostrar.reduce((acc, d) => acc + (d.registros || 0), 0);
+            const totalSku = datosMostrar.reduce((acc, d) => acc + (d.sku || 0), 0);
+            document.getElementById('totalRegistrosVal').innerText = totalRegistros;
+            document.getElementById('totalSkuVal').innerText = totalSku;
 
             const nombres = datosMostrar.map(d => d.nombre.split(' ')[0]);
             const cantidades = datosMostrar.map(d => d.sku);
@@ -475,10 +799,13 @@
 
         document.getElementById('btnFiltrar').addEventListener('click', cargarReportes);
         
-        // Iniciar (Al cargar la página por primera vez, se muestran los filtros un momento y se contraen)
+        // Iniciar
         setTimeout(() => {
             cargarReportes();
         }, 100);
+
+        // Iniciar permisos del módulo de eliminación
+        inicializarPermisosEliminar();
     </script>
 </body>
 </html>
