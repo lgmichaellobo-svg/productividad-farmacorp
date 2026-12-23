@@ -12,7 +12,6 @@
         body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-font-smoothing: antialiased; } 
         .glass-effect { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(12px); }
         
-        /* Animación para las tarjetas de los trabajadores */
         @keyframes slideUp {
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
@@ -109,12 +108,28 @@
                         <i class="fa-solid fa-file-excel text-2xl text-emerald-500"></i>
                     </div>
                     <h4 class="text-lg font-extrabold text-slate-800 mb-2">Sube tu archivo de Productividad</h4>
-                    <p class="text-sm text-slate-500 mb-6 font-medium">El archivo debe tener las columnas "Nombre" y "SKU".</p>
+                    <p class="text-sm text-slate-500 mb-6 font-medium">El archivo debe ser el reporte de FARMACORP (cabeceras en fila 4).</p>
                     <input type="file" id="excelFile" accept=".xlsx, .xls" class="hidden">
                     <label for="excelFile" class="bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 px-8 rounded-xl cursor-pointer transition shadow-md inline-block">
                         <i class="fa-solid fa-upload mr-2"></i> Seleccionar Archivo
                     </label>
                     <p id="excelFileName" class="mt-4 text-sm font-bold text-emerald-600"></p>
+                </div>
+
+                <!-- Vista previa -->
+                <div id="previewExcel" class="hidden mt-6 bg-slate-50 border border-slate-200 rounded-2xl p-5 md:p-6">
+                    <h4 class="font-extrabold text-slate-800 mb-4 flex items-center gap-2 border-b border-slate-200 pb-3">
+                        <i class="fa-solid fa-eye text-blue-500"></i> Vista Previa de Productividad
+                    </h4>
+                    <div id="previewContenido"></div>
+                    <div class="flex flex-col md:flex-row gap-2 mt-6">
+                        <button type="button" id="btnConfirmarExcel" class="flex-1 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-extrabold py-3.5 rounded-xl transition shadow-lg shadow-emerald-500/30 flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-check"></i> Confirmar y Guardar
+                        </button>
+                        <button type="button" id="btnCancelarExcel" class="flex-1 bg-white text-slate-700 hover:bg-slate-100 border border-slate-300 font-bold py-3.5 rounded-xl transition flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-times"></i> Cancelar
+                        </button>
+                    </div>
                 </div>
 
                 <div id="mensajeProd" class="mt-4 text-center font-bold hidden p-4 rounded-xl"></div>
@@ -128,8 +143,49 @@
         const supabaseKey = 'sb_publishable_cn1zFLzla27K4l4EPltEbw_8YAgoq0C'; 
         const _supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
 
+        // ===== MAPA RESPALDO: Código USUARIO (Excel) -> Nombre en Supabase =====
+        // Se usa solo si el usuario no tiene columna 'codigo' llena en Supabase.
+        const MAPEO_CODIGOS = {
+            'LPACHECO':   'LUIS DANIEL PACHECO',
+            'CZEBALLO':   'CARLOS EDUARDO ZEBALLO JUSTINIANO',
+            'ACONDORIA':  'AMANDA MIGUEL CONDORI ATAHUICHI',
+            'JPANIAGUA':  'JHILDA',
+            'PAFLORESC':  'PABLO FLORES COLQUE',
+            'MTAMBO':     'MARIOLY',
+            'MLOBO':      'MARIO LOBO',
+            'CRTORREZ':   'CRISTHIAN ROLY TORREZ LUJAN',
+            'BPENAJ':     'BRIHAN PEÑA JORDAN',
+            'MBSANCHEZ':  'MARÍA BELÉN SÁNCHEZ LLANQUE',
+            'NIMENACHO':  'NILTON',
+            'RFUENTES':   'EDSON FUENTES',
+            'FBIRABEN':   'FEDERICO BIRABEN',
+            'MLOBOG':     'MICHAEL LOBO'
+        };
+
+        function normalizar(txt) {
+            return String(txt || '')
+                .toUpperCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function obtenerTimestamp(val) {
+            if (!val && val !== 0) return 0;
+            if (val instanceof Date) return val.getTime();
+            if (typeof val === 'number') return (val - 25569) * 86400 * 1000; // Excel serial
+            if (typeof val === 'string') {
+                const d = new Date(val.replace(' ', 'T'));
+                if (!isNaN(d.getTime())) return d.getTime();
+            }
+            return 0;
+        }
+
         let asignacionActualId = null;
-        let equipoActual = []; 
+        let equipoActual = [];
+        let archivoActual = null;
+        let previewState = { equipo: [], externos: [] };
 
         window.editarMeta = function(id) {
             document.getElementById(`view-meta-${id}`).classList.add('hidden');
@@ -149,7 +205,11 @@
         }
 
         async function cargarEncargados() {
-            const { data, error } = await _supabase.from('usuarios').select('id, nombre, rol').order('nombre');
+            // CAMBIO A: también pedimos 'codigo'
+            const { data, error } = await _supabase
+                .from('usuarios')
+                .select('id, nombre, rol, codigo')
+                .order('nombre');
                 
             if (error) return;
 
@@ -160,7 +220,8 @@
                 const permitidos = data.filter(u => ['encargado', 'mixto', 'admin', 'jefe', 'supervisor'].includes(u.rol));
                 
                 permitidos.forEach(user => {
-                    select.innerHTML += `<option value="${user.id}">${user.nombre}</option>`;
+                    // CAMBIO A: guardamos el código en data-codigo
+                    select.innerHTML += `<option value="${user.id}" data-codigo="${user.codigo || ''}">${user.nombre}</option>`;
                 });
             }
         }
@@ -168,6 +229,7 @@
         document.getElementById('btnModoManual').addEventListener('click', () => {
             document.getElementById('formProductividad').classList.remove('hidden');
             document.getElementById('formExcel').classList.add('hidden');
+            document.getElementById('previewExcel').classList.add('hidden');
             document.getElementById('btnModoManual').className = 'flex-1 md:flex-none px-6 py-2.5 rounded-lg font-bold text-sm bg-white shadow-sm text-blue-600 transition';
             document.getElementById('btnModoExcel').className = 'flex-1 md:flex-none px-6 py-2.5 rounded-lg font-bold text-sm text-slate-500 hover:text-slate-700 transition';
         });
@@ -191,6 +253,10 @@
                 return; 
             }
 
+            // CAMBIO B: obtener código del encargado desde el <option>
+            const selectedOption = e.target.options[e.target.selectedIndex];
+            const encargadoCodigo = selectedOption.dataset.codigo || null;
+
             const { data: asignacion } = await _supabase
                 .from('asignaciones')
                 .select(`id, bodegas (nombre), tipos_negocio (id, nombre)`)
@@ -204,9 +270,10 @@
                 document.getElementById('infoBodega').innerText = asignacion.bodegas.nombre;
                 document.getElementById('infoNegocio').innerText = asignacion.tipos_negocio.nombre;
                 
+                // CAMBIO B: traer también 'codigo' de cada asistente
                 const { data: personal } = await _supabase
                     .from('asignacion_personal')
-                    .select(`id, operador_id, rol_en_equipo, meta_del_dia, usuarios (nombre)`)
+                    .select(`id, operador_id, rol_en_equipo, meta_del_dia, usuarios (nombre, codigo)`)
                     .eq('asignacion_id', asignacion.id);
 
                 const { data: metas } = await _supabase
@@ -217,13 +284,14 @@
                 const metaEncargadoDef = metas.find(m => m.rol === 'encargado')?.meta_sku || 0;
                 const metaAsistenteDef = metas.find(m => m.rol === 'asistente')?.meta_sku || 0;
 
-                equipoActual = [{ id: encargadoId, nombre: e.target.options[e.target.selectedIndex].text, rol: 'encargado' }];
+                // CAMBIO B: agregamos codigo al encargado en equipoActual
+                equipoActual = [{ id: encargadoId, nombre: selectedOption.text, rol: 'encargado', codigo: encargadoCodigo }];
 
                 let htmlPersonas = `
                     <div class="bg-slate-50 p-5 rounded-2xl border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 animate-card">
                         <div class="w-full md:w-1/2">
                             <p class="font-extrabold text-slate-800 text-lg flex items-center gap-2">
-                                ${e.target.options[e.target.selectedIndex].text} 
+                                ${selectedOption.text} 
                                 <span class="text-[10px] font-extrabold text-blue-600 bg-blue-100 px-2 py-1 rounded-md uppercase tracking-wider">Encargado</span>
                             </p>
                             
@@ -252,7 +320,13 @@
                 if (personal && personal.length > 0) {
                     personal.forEach(p => {
                         if (p.rol_en_equipo === 'asistente') {
-                            equipoActual.push({ id: p.operador_id, nombre: p.usuarios.nombre, rol: 'asistente' });
+                            // CAMBIO B: agregamos codigo al asistente en equipoActual
+                            equipoActual.push({ 
+                                id: p.operador_id, 
+                                nombre: p.usuarios.nombre, 
+                                rol: 'asistente', 
+                                codigo: p.usuarios.codigo || null 
+                            });
                             const metaActual = p.meta_del_dia || metaAsistenteDef;
                             
                             htmlPersonas += `
@@ -290,6 +364,14 @@
 
                 document.getElementById('listaPersonas').innerHTML = htmlPersonas;
                 panelRegistro.classList.remove('hidden');
+
+                // Resetear vista previa al cambiar asignación
+                document.getElementById('previewExcel').classList.add('hidden');
+                document.getElementById('previewContenido').innerHTML = '';
+                document.getElementById('excelFileName').innerText = '';
+                document.getElementById('excelFile').value = '';
+                archivoActual = null;
+                previewState = { equipo: [], externos: [] };
 
             } else {
                 panelAuto.classList.add('hidden');
@@ -355,11 +437,16 @@
             btn.disabled = false;
         });
 
+        // ================== Importar Excel ==================
         document.getElementById('excelFile').addEventListener('change', async (e) => {
             const file = e.target.files[0];
             if (!file) return;
 
+            archivoActual = file;
             document.getElementById('excelFileName').innerText = "Leyendo archivo...";
+            document.getElementById('previewExcel').classList.add('hidden');
+            document.getElementById('previewContenido').innerHTML = '';
+
             const reader = new FileReader();
 
             reader.onload = async function(event) {
@@ -367,60 +454,291 @@
                     const data = new Uint8Array(event.target.result);
                     const workbook = XLSX.read(data, { type: 'array' });
                     const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                    const json = XLSX.utils.sheet_to_json(firstSheet);
 
-                    let resultadosExcel = {};
-                    json.forEach(row => {
-                        let nombreKey = Object.keys(row).find(k => k.toUpperCase().includes('NOMBRE') || k.toUpperCase().includes('TRABAJADOR'));
-                        let skuKey = Object.keys(row).find(k => k.toUpperCase().includes('SKU') || k.toUpperCase().includes('CANTIDAD'));
+                    // Cabeceras en fila 4 (índice 3), datos desde fila 5
+                    const json = XLSX.utils.sheet_to_json(firstSheet, { range: 3 });
 
-                        if (nombreKey && skuKey) {
-                            let nombre = String(row[nombreKey]).trim().toUpperCase();
-                            let sku = Number(row[skuKey]) || 0;
-                            resultadosExcel[nombre] = (resultadosExcel[nombre] || 0) + sku;
-                        }
-                    });
-
-                    const registros = [];
-                    equipoActual.forEach(persona => {
-                        const nombreDb = persona.nombre.toUpperCase();
-                        const matchKey = Object.keys(resultadosExcel).find(k => k.includes(nombreDb) || nombreDb.includes(k));
-                        
-                        if (matchKey) {
-                            registros.push({
-                                asignacion_id: asignacionActualId,
-                                operador_id: persona.id,
-                                sku_revisados: resultadosExcel[matchKey],
-                                origen: 'excel'
-                            });
-                        }
-                    });
-
-                    if (registros.length === 0) {
-                        mostrarMensaje('No se encontraron nombres coincidentes.', 'rose');
-                        document.getElementById('excelFileName').innerText = "";
+                    if (!json || json.length === 0) {
+                        mostrarMensaje('El archivo no contiene datos desde la fila 5.', 'rose');
+                        document.getElementById('excelFileName').innerText = '';
                         return;
                     }
 
-                    const ids = registros.map(r => r.operador_id);
-                    await _supabase.from('productividad')
-                        .delete()
-                        .eq('asignacion_id', asignacionActualId)
-                        .in('operador_id', ids);
+                    // Detectar columnas clave
+                    const sampleKeys = Object.keys(json[0]);
+                    const keyNoArti = sampleKeys.find(k => k.trim().toUpperCase() === 'NO_ARTI');
+                    const keyFHora  = sampleKeys.find(k => k.trim().toUpperCase() === 'F_HORA');
+                    const keyUsuario= sampleKeys.find(k => k.trim().toUpperCase() === 'USUARIO');
 
-                    const { error } = await _supabase.from('productividad').insert(registros);
-                    if (error) {
-                        mostrarMensaje('Error: ' + error.message, 'rose');
-                    } else {
-                        mostrarMensaje('¡Productividad importada con éxito!', 'emerald');
-                        document.getElementById('excelFileName').innerText = `Procesado: ${file.name}`;
+                    if (!keyNoArti || !keyFHora || !keyUsuario) {
+                        mostrarMensaje('No se encontraron las columnas NO_ARTI, F_HORA o USUARIO en la fila 4.', 'rose');
+                        document.getElementById('excelFileName').innerText = '';
+                        return;
                     }
 
-                } catch (error) {
-                    mostrarMensaje('Error al leer el Excel.', 'rose');
+                    // Extraer filas válidas
+                    const filas = [];
+                    json.forEach(row => {
+                        const noArti = row[keyNoArti];
+                        const usuario = row[keyUsuario];
+                        if (noArti === undefined || noArti === null || noArti === '') return;
+                        if (!usuario) return;
+                        filas.push({
+                            noArti: String(noArti).trim(),
+                            fechaHora: row[keyFHora],
+                            usuario: String(usuario).trim().toUpperCase()
+                        });
+                    });
+
+                    if (filas.length === 0) {
+                        mostrarMensaje('No hay filas válidas con NO_ARTI, F_HORA y USUARIO.', 'rose');
+                        document.getElementById('excelFileName').innerText = '';
+                        return;
+                    }
+
+                    // Ordenar por F_HORA: más antigua primero
+                    filas.sort((a, b) => obtenerTimestamp(a.fechaHora) - obtenerTimestamp(b.fechaHora));
+
+                    // Primer NO_ARTI global -> punto al USUARIO que lo escaneó primero
+                    const conteoPorCodigo = {};
+                    const articulosVistos = new Set();
+
+                    filas.forEach(f => {
+                        if (articulosVistos.has(f.noArti)) return;
+                        articulosVistos.add(f.noArti);
+                        conteoPorCodigo[f.usuario] = (conteoPorCodigo[f.usuario] || 0) + 1;
+                    });
+
+                    // CAMBIO C: cruzar códigos con el equipo actual.
+                    // Prioridad 1: columna 'codigo' de Supabase.
+                    // Prioridad 2: respaldo con MAPEO_CODIGOS por nombre.
+                    const equipoConConteo = equipoActual.map(m => {
+                        let codigoMatch = null;
+
+                        if (m.codigo) {
+                            codigoMatch = String(m.codigo).toUpperCase().trim();
+                        } else {
+                            const nombreNorm = normalizar(m.nombre);
+                            for (const [codigo, nombreMapa] of Object.entries(MAPEO_CODIGOS)) {
+                                if (normalizar(nombreMapa) === nombreNorm) {
+                                    codigoMatch = codigo;
+                                    break;
+                                }
+                            }
+                        }
+
+                        return {
+                            id: m.id,
+                            nombre: m.nombre,
+                            rol: m.rol,
+                            codigoExcel: codigoMatch,
+                            count: codigoMatch ? (conteoPorCodigo[codigoMatch] || 0) : 0
+                        };
+                    });
+
+                    // Códigos del Excel que no pertenecen al equipo
+                    const codigosEnEquipo = new Set(equipoConConteo.map(m => m.codigoExcel).filter(Boolean));
+                    const externos = Object.entries(conteoPorCodigo)
+                        .filter(([codigo]) => !codigosEnEquipo.has(codigo))
+                        .map(([codigo, count]) => ({ codigo, count, asignadoA: null }));
+
+                    // Renderizar vista previa
+                    renderPreview(equipoConConteo, externos);
+                    document.getElementById('previewExcel').classList.remove('hidden');
+
+                    let resumen = `Procesado: ${file.name} (${filas.length} registros, ${articulosVistos.size} artículos únicos)`;
+                    if (externos.length > 0) resumen += ` · ${externos.length} código(s) externo(s)`;
+                    document.getElementById('excelFileName').innerText = resumen;
+
+                } catch (err) {
+                    console.error(err);
+                    mostrarMensaje('Error al leer el Excel: ' + err.message, 'rose');
+                    document.getElementById('excelFileName').innerText = '';
                 }
             };
             reader.readAsArrayBuffer(file);
+        });
+
+        // ================== Render de Vista Previa ==================
+        function renderPreview(equipoConConteo, externos) {
+            previewState.equipo = equipoConConteo;
+            previewState.externos = externos;
+
+            const container = document.getElementById('previewContenido');
+            let html = '';
+
+            // Tabla de personal del equipo
+            html += `
+                <div class="mb-6">
+                    <h5 class="font-extrabold text-slate-800 mb-3 text-sm uppercase tracking-wider">Personal del equipo</h5>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm bg-white rounded-xl overflow-hidden border border-slate-200">
+                            <thead class="bg-slate-100">
+                                <tr>
+                                    <th class="px-3 py-2.5 text-left font-extrabold text-slate-700">Persona</th>
+                                    <th class="px-3 py-2.5 text-left font-extrabold text-slate-700">Código Excel</th>
+                                    <th class="px-3 py-2.5 text-center font-extrabold text-slate-700">SKU Logrados</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+            `;
+
+            equipoConConteo.forEach(m => {
+                const rolBadge = m.rol === 'encargado' 
+                    ? '<span class="ml-2 text-[10px] font-extrabold text-blue-600 bg-blue-100 px-2 py-0.5 rounded uppercase">Encargado</span>' 
+                    : '<span class="ml-2 text-[10px] font-extrabold text-slate-500 bg-slate-100 px-2 py-0.5 rounded uppercase">Asistente</span>';
+
+                html += `
+                    <tr class="border-t border-slate-100">
+                        <td class="px-3 py-3 font-bold text-slate-800">${m.nombre} ${rolBadge}</td>
+                        <td class="px-3 py-3 text-slate-500 font-mono text-xs">${m.codigoExcel || '—'}</td>
+                        <td class="px-3 py-3 text-center">
+                            <input type="number" min="0" data-operador="${m.id}" class="sku-input w-24 mx-auto block px-2 py-1.5 border border-slate-300 rounded-lg text-center font-black text-blue-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition" value="${m.count}">
+                        </td>
+                    </tr>
+                `;
+            });
+
+            html += `</tbody></table></div></div>`;
+
+            // Tabla de códigos externos (solo si los hay)
+            if (externos.length > 0) {
+                html += `
+                    <div class="mb-2">
+                        <h5 class="font-extrabold text-rose-700 mb-3 text-sm uppercase tracking-wider flex items-center gap-2">
+                            <i class="fa-solid fa-triangle-exclamation"></i> Códigos sin coincidencia en el equipo
+                        </h5>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm bg-white rounded-xl overflow-hidden border border-rose-200">
+                                <thead class="bg-rose-50">
+                                    <tr>
+                                        <th class="px-3 py-2.5 text-left font-extrabold text-rose-700">Código Excel</th>
+                                        <th class="px-3 py-2.5 text-center font-extrabold text-rose-700">SKU</th>
+                                        <th class="px-3 py-2.5 text-left font-extrabold text-rose-700">Asignar a</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                `;
+
+                externos.forEach((ext, idx) => {
+                    html += `
+                        <tr class="border-t border-rose-100">
+                            <td class="px-3 py-3 font-mono font-bold text-rose-700">${ext.codigo}</td>
+                            <td class="px-3 py-3 text-center font-black text-rose-700">${ext.count}</td>
+                            <td class="px-3 py-3">
+                                <select data-ext-idx="${idx}" class="select-ext w-full px-2 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-slate-700 bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none">
+                                    <option value="">— Ignorar —</option>
+                                    ${equipoConConteo.map(m => `<option value="${m.id}">${m.nombre}</option>`).join('')}
+                                </select>
+                            </td>
+                        </tr>
+                    `;
+                });
+
+                html += `</tbody></table></div>
+                        <p class="text-xs text-slate-500 mt-2 font-medium">Al asignar un código a una persona, su SKU se suma automáticamente en la tabla de arriba. Puedes editar los valores manualmente después.</p>
+                    </div>`;
+            }
+
+            container.innerHTML = html;
+
+            // Wire select handlers
+            container.querySelectorAll('.select-ext').forEach(sel => {
+                sel.addEventListener('change', (ev) => {
+                    const idx = parseInt(ev.target.dataset.extIdx);
+                    const ext = previewState.externos[idx];
+                    const nuevoOperadorId = ev.target.value;
+
+                    // Quitar del operador anterior si existía
+                    if (ext.asignadoA) {
+                        const prevMember = previewState.equipo.find(m => m.id === ext.asignadoA);
+                        if (prevMember) {
+                            const prevInput = container.querySelector(`input.sku-input[data-operador="${ext.asignadoA}"]`);
+                            if (prevInput) {
+                                const currVal = parseInt(prevInput.value) || 0;
+                                const newVal = Math.max(0, currVal - ext.count);
+                                prevInput.value = newVal;
+                                prevMember.count = newVal;
+                            }
+                        }
+                    }
+
+                    // Asignar al nuevo operador
+                    if (nuevoOperadorId) {
+                        const newMember = previewState.equipo.find(m => m.id === nuevoOperadorId);
+                        if (newMember) {
+                            const newInput = container.querySelector(`input.sku-input[data-operador="${nuevoOperadorId}"]`);
+                            if (newInput) {
+                                const currVal = parseInt(newInput.value) || 0;
+                                const newVal = currVal + ext.count;
+                                newInput.value = newVal;
+                                newMember.count = newVal;
+                            }
+                        }
+                        ext.asignadoA = nuevoOperadorId;
+                    } else {
+                        ext.asignadoA = null;
+                    }
+                });
+            });
+        }
+
+        // ================== Confirmar guardado Excel ==================
+        document.getElementById('btnConfirmarExcel').addEventListener('click', async () => {
+            const btn = document.getElementById('btnConfirmarExcel');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
+            btn.disabled = true;
+
+            const registros = [];
+            document.querySelectorAll('#previewContenido input.sku-input').forEach(inp => {
+                const operadorId = inp.dataset.operador;
+                const sku = parseInt(inp.value) || 0;
+                registros.push({
+                    asignacion_id: asignacionActualId,
+                    operador_id: operadorId,
+                    sku_revisados: sku,
+                    origen: 'excel'
+                });
+            });
+
+            if (registros.length === 0) {
+                mostrarMensaje('No hay datos para guardar.', 'rose');
+                btn.innerHTML = '<i class="fa-solid fa-check"></i> Confirmar y Guardar';
+                btn.disabled = false;
+                return;
+            }
+
+            const ids = registros.map(r => r.operador_id);
+
+            await _supabase.from('productividad')
+                .delete()
+                .eq('asignacion_id', asignacionActualId)
+                .in('operador_id', ids);
+
+            const { error } = await _supabase.from('productividad').insert(registros);
+
+            btn.innerHTML = '<i class="fa-solid fa-check"></i> Confirmar y Guardar';
+            btn.disabled = false;
+
+            if (error) {
+                mostrarMensaje('Error: ' + error.message, 'rose');
+            } else {
+                mostrarMensaje('¡Productividad importada con éxito!', 'emerald');
+                document.getElementById('previewExcel').classList.add('hidden');
+                document.getElementById('previewContenido').innerHTML = '';
+                document.getElementById('excelFile').value = '';
+                archivoActual = null;
+                previewState = { equipo: [], externos: [] };
+            }
+        });
+
+        document.getElementById('btnCancelarExcel').addEventListener('click', () => {
+            document.getElementById('previewExcel').classList.add('hidden');
+            document.getElementById('previewContenido').innerHTML = '';
+            document.getElementById('excelFile').value = '';
+            document.getElementById('excelFileName').innerText = '';
+            archivoActual = null;
+            previewState = { equipo: [], externos: [] };
         });
 
         function mostrarMensaje(texto, color) {
