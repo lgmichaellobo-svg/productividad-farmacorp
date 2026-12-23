@@ -140,7 +140,7 @@
 
             <div id="mensajeEstado" class="hidden text-center py-4 text-slate-500 font-bold text-lg"></div>
 
-            <!-- NUEVO: Resumen de Totales -->
+            <!-- Resumen de Totales -->
             <div id="resumenTotales" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div class="card-premium p-5 rounded-2xl border-l-4 border-l-purple-500 flex items-center justify-between">
                     <div>
@@ -238,53 +238,63 @@
         document.getElementById('fechaDesde').value = fechaLocalISO(hace7Dias);
         document.getElementById('fechaHasta').value = fechaLocalISO(hoy);
 
-        // ===== Detección de usuario/rol para eliminar =====
-        function obtenerUsuarioActualSync() {
-            const claves = ['usuario', 'user', 'currentUser', 'usuarioActual', 'farmacorp_usuario', 'sesion', 'session', 'auth', 'login', 'usuarioLogueado'];
-            const almacenes = [localStorage, sessionStorage];
-            for (const store of almacenes) {
-                for (const k of claves) {
-                    const raw = store.getItem(k);
-                    if (!raw) continue;
-                    try {
-                        const obj = JSON.parse(raw);
-                        if (obj && typeof obj === 'object') {
-                            const rol = (obj.rol || obj.role || obj.tipo || '').toString().toLowerCase();
-                            const nombre = obj.nombre || obj.name || '';
-                            if (rol || obj.id || nombre) {
-                                return { ...obj, rol, nombre };
-                            }
-                        }
-                    } catch (e) {
-                        if (k === 'rol' || k === 'role') return { rol: raw.toLowerCase() };
+        // ===== Detección de usuario/rol usando Supabase Auth + tabla usuarios =====
+        async function resolverUsuarioActual() {
+            try {
+                const { data: authData, error: authError } = await _supabase.auth.getUser();
+                if (!authError && authData && authData.user) {
+                    const authUser = authData.user;
+
+                    // 1. Buscar por ID en la tabla usuarios
+                    let { data: userDb } = await _supabase
+                        .from('usuarios')
+                        .select('id, nombre, rol')
+                        .eq('id', authUser.id)
+                        .maybeSingle();
+
+                    // 2. Respaldo por email (si la columna existe)
+                    if (!userDb && authUser.email) {
+                        try {
+                            const resEmail = await _supabase
+                                .from('usuarios')
+                                .select('id, nombre, rol')
+                                .eq('email', authUser.email)
+                                .maybeSingle();
+                            if (resEmail && resEmail.data) userDb = resEmail.data;
+                        } catch (e) { /* columna email no existe, ignorar */ }
                     }
+
+                    // 3. Respaldo por nombre_completo de metadata
+                    const nombreMeta = authUser.user_metadata?.nombre_completo;
+                    if (!userDb && nombreMeta) {
+                        try {
+                            const resNombre = await _supabase
+                                .from('usuarios')
+                                .select('id, nombre, rol')
+                                .eq('nombre', nombreMeta)
+                                .maybeSingle();
+                            if (resNombre && resNombre.data) userDb = resNombre.data;
+                        } catch (e) { /* ignorar */ }
+                    }
+
+                    if (userDb) {
+                        return {
+                            id: userDb.id,
+                            nombre: userDb.nombre || nombreMeta || authUser.email,
+                            rol: (userDb.rol || '').toString().toLowerCase().trim()
+                        };
+                    }
+
+                    return {
+                        id: authUser.id,
+                        nombre: nombreMeta || authUser.email,
+                        rol: ''
+                    };
                 }
-                const rolPlano = store.getItem('rol') || store.getItem('role') || store.getItem('userRol') || store.getItem('usuario_rol');
-                if (rolPlano) {
-                    const nombrePlano = store.getItem('nombre') || store.getItem('userName') || store.getItem('usuario_nombre') || '';
-                    return { rol: rolPlano.toString().toLowerCase(), nombre: nombrePlano };
-                }
-            }
-            if (window.usuarioActual && typeof window.usuarioActual === 'object') {
-                const u = window.usuarioActual;
-                return { ...u, rol: (u.rol || u.role || '').toString().toLowerCase(), nombre: u.nombre || u.name || '' };
+            } catch (err) {
+                console.error('Error obteniendo usuario auth:', err);
             }
             return null;
-        }
-
-        async function resolverUsuarioActual() {
-            let u = obtenerUsuarioActualSync();
-            if (u && u.rol) return u;
-
-            const idGuardado = (u && u.id) ||
-                localStorage.getItem('usuario_id') || localStorage.getItem('userId') ||
-                sessionStorage.getItem('usuario_id') || sessionStorage.getItem('userId');
-
-            if (idGuardado) {
-                const { data } = await _supabase.from('usuarios').select('id, nombre, rol').eq('id', idGuardado).single();
-                if (data) return { ...data, rol: (data.rol || '').toString().toLowerCase(), nombre: data.nombre || '' };
-            }
-            return u || null;
         }
 
         async function inicializarPermisosEliminar() {
@@ -500,7 +510,7 @@
 
         document.getElementById('filtroCumplimiento').addEventListener('change', actualizarVista);
 
-        // --- NUEVO: Botón Limpiar ---
+        // --- Botón Limpiar ---
         document.getElementById('btnLimpiar').addEventListener('click', async () => {
             const btn = document.getElementById('btnLimpiar');
             const htmlOriginal = btn.innerHTML;
@@ -508,7 +518,6 @@
             btn.disabled = true;
 
             try {
-                // Obtener la fecha del primer registro histórico
                 const { data: primeraAsig } = await _supabase
                     .from('asignaciones')
                     .select('fecha')
@@ -578,7 +587,7 @@
             btn.disabled = false;
 
             const mapaMetas = {};
-            metasData.forEach(m => mapaMetas[`${m.asignacion_id}-${m.operador_id}`] = m.meta_del_dia);
+            (metasData || []).forEach(m => mapaMetas[`${m.asignacion_id}-${m.operador_id}`] = m.meta_del_dia);
 
             let resumen = {};
             (prodData || []).forEach(item => {
@@ -669,7 +678,6 @@
                 contTotales.classList.remove('hidden');
             }
 
-            // Actualizar totales
             const totalRegistros = datosMostrar.reduce((acc, d) => acc + (d.registros || 0), 0);
             const totalSku = datosMostrar.reduce((acc, d) => acc + (d.sku || 0), 0);
             document.getElementById('totalRegistrosVal').innerText = totalRegistros;
@@ -799,12 +807,10 @@
 
         document.getElementById('btnFiltrar').addEventListener('click', cargarReportes);
         
-        // Iniciar
         setTimeout(() => {
             cargarReportes();
         }, 100);
 
-        // Iniciar permisos del módulo de eliminación
         inicializarPermisosEliminar();
     </script>
 </body>
