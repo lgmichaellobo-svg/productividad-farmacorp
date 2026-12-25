@@ -124,23 +124,97 @@
 
         const modalSubir = document.getElementById('modalSubir');
         let usuarioRol = "";
+        let puedeEliminar = false;
 
         // 1. Verificar el rol del usuario
         async function checkAdmin() {
             const { data: { session } } = await _supabase.auth.getSession();
             if (!session) { window.location.href = 'index.html'; return; }
-            
-            const { data: usuarioDB } = await _supabase.from('usuarios').select('rol').eq('email', session.user.email).single();
-            
-            if (usuarioDB && usuarioDB.rol === 'admin') {
-                usuarioRol = 'admin';
-                document.getElementById('btnAbrirModal').classList.remove('hidden'); // Mostrar botón
+
+            // Buscar por email o por id (más robusto)
+            let usuarioDB = null;
+            const { data: byEmail } = await _supabase
+                .from('usuarios')
+                .select('id, rol')
+                .eq('email', session.user.email)
+                .maybeSingle();
+            if (byEmail) usuarioDB = byEmail;
+
+            if (!usuarioDB) {
+                const { data: byId } = await _supabase
+                    .from('usuarios')
+                    .select('id, rol')
+                    .eq('id', session.user.id)
+                    .maybeSingle();
+                if (byId) usuarioDB = byId;
             }
-            
-            cargarExcel(); // Cargar la lista para todos
+
+            const rol = (usuarioDB?.rol || '').toString().toLowerCase().trim();
+            if (['admin', 'administrador'].includes(rol)) {
+                usuarioRol = 'admin';
+                puedeEliminar = true;
+                document.getElementById('btnAbrirModal').classList.remove('hidden');
+            }
+
+            cargarExcel();
         }
 
-        // 2. Cargar la lista de Excel desde Supabase
+        // 2. Extraer la ruta dentro del bucket a partir de la URL pública
+        function extraerRutaBucket(urlArchivo) {
+            if (!urlArchivo) return null;
+            try {
+                const marker = '/excel-automatizados/';
+                const idx = urlArchivo.indexOf(marker);
+                if (idx === -1) return null;
+                let path = urlArchivo.substring(idx + marker.length);
+                // Quitar query params si existieran
+                path = path.split('?')[0];
+                return decodeURIComponent(path);
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // 3. Eliminar un Excel (Storage + DB)
+        window.eliminarExcel = async function(id, urlArchivo, nombre) {
+            if (!puedeEliminar) return;
+
+            const confirmado = confirm(`¿Eliminar el archivo "${nombre}"?\n\nEsta acción borrará el archivo del almacenamiento y su registro. No se puede deshacer.`);
+            if (!confirmado) return;
+
+            const ruta = extraerRutaBucket(urlArchivo);
+            if (!ruta) {
+                alert('No se pudo determinar la ruta del archivo en Storage.');
+                return;
+            }
+
+            try {
+                // 1) Eliminar del Storage
+                const { error: storageError } = await _supabase
+                    .storage
+                    .from('excel-automatizados')
+                    .remove([ruta]);
+
+                if (storageError) throw storageError;
+
+                // 2) Eliminar el registro de la tabla
+                const { error: dbError } = await _supabase
+                    .from('excel_automatizados')
+                    .delete()
+                    .eq('id', id);
+
+                if (dbError) throw dbError;
+
+                alert('Archivo eliminado correctamente.');
+                cargarExcel();
+
+            } catch (error) {
+                console.error(error);
+                alert('Error al eliminar: ' + (error.message || 'Inténtalo de nuevo.'));
+            }
+        };
+
+        // 4. Cargar la lista de Excel desde Supabase
         async function cargarExcel() {
             const contenedor = document.getElementById('listaExcel');
             contenedor.innerHTML = '<div class="text-center py-10 col-span-3"><i class="fa-solid fa-spinner fa-spin text-3xl text-emerald-500"></i></div>';
@@ -170,7 +244,17 @@
                             <div class="w-14 h-14 bg-white text-emerald-600 rounded-2xl flex items-center justify-center shadow-sm border border-slate-100 group-hover:scale-110 transition-transform">
                                 <i class="fa-solid fa-file-excel text-2xl"></i>
                             </div>
-                            <span class="bg-emerald-100 text-emerald-700 text-[10px] font-extrabold px-2.5 py-1 rounded-lg uppercase tracking-wider border border-emerald-200">Aprobado</span>
+                            <div class="flex items-center gap-2">
+                                <span class="bg-emerald-100 text-emerald-700 text-[10px] font-extrabold px-2.5 py-1 rounded-lg uppercase tracking-wider border border-emerald-200">Aprobado</span>
+                                ${puedeEliminar ? `
+                                    <button type="button"
+                                        onclick="eliminarExcel('${file.id}', '${(file.url_archivo || '').replace(/'/g, "\\'")}', '${(file.nombre || '').replace(/'/g, "\\'")}')"
+                                        title="Eliminar archivo"
+                                        class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white border border-rose-200 transition flex items-center justify-center">
+                                        <i class="fa-solid fa-trash-can text-xs"></i>
+                                    </button>
+                                ` : ''}
+                            </div>
                         </div>
                         <h4 class="font-extrabold text-slate-800 text-lg mb-1 truncate" title="${file.nombre}">${file.nombre}</h4>
                         <p class="text-xs text-slate-500 mb-1 font-medium">Versión actual: <span class="font-bold text-slate-700">${file.version}</span></p>
@@ -184,7 +268,7 @@
             });
         }
 
-        // 3. Lógica del Modal (Subir)
+        // 5. Lógica del Modal (Subir)
         document.getElementById('btnAbrirModal').addEventListener('click', () => {
             document.getElementById('inputNombre').value = '';
             document.getElementById('inputVersion').value = '1.0';
@@ -214,7 +298,7 @@
                 const nombreLimpio = archivo.name.replace(/[^a-zA-Z0-9.]/g, '_');
                 const rutaArchivo = `${Date.now()}_${nombreLimpio}`;
 
-                // Subir al Bucket (Usando el nombre con guion que tienes en Supabase)
+                // Subir al Bucket
                 const { error: uploadError } = await _supabase.storage
                     .from('excel-automatizados')
                     .upload(rutaArchivo, archivo);
@@ -240,7 +324,7 @@
 
                 modalSubir.classList.add('hidden');
                 alert('¡Archivo subido exitosamente!');
-                cargarExcel(); // Refrescar la lista
+                cargarExcel();
 
             } catch (error) {
                 alert("Error al subir: " + error.message);
